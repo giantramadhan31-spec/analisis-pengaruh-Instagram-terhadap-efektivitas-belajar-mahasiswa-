@@ -15,5 +15,15 @@ Dosen Pengampu : Ferdian Bangkit Wijaya, S.Stat., M.Si.
 ## Metode
 Uji validitas dan reliabilitas, regresi linear berganda, uji asumsi klasik, dan leave-one-out cross-validation
 
-## Hasil Utama 
+## Hasil Utama (n = 50 )
+- Model tidak signifikan: F(1, 48) = 0,469; p = 0,497; R² = 0,010.
+- Durasi penggunaan Instagram (X) tidak berpengaruh signifikan terhadap efektivitas belajar (B =   -0,074; p = 0,497).
+- Koefisien regresi bernilai negatif, menunjukkan hubungan negatif yang sangat lemah.
+- R² = 0,010, artinya model menjelaskan sekitar 1% variasi efektivitas belajar.
+- Sebanyak 3 data responden tidak digunakan karena terdapat jawaban koson
+
+## Isi Repository
+- Kuesioner penelitian
+- Data hasil survei
+- Kode analisis
 
