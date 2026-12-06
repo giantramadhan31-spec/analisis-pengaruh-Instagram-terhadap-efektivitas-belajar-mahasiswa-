@@ -1,0 +1,416 @@
+---
+title: "Analisis Pengaruh Penggunaan Instagram terhadap Efektivitas Belajar Mahasiswa Fakultas Teknik UNTIRTA"
+author: "Kelompok 2 Statistika — Kelas C26 (Fakultas Teknik UNTIRTA)"
+date: "2026"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    number_sections: true
+    theme: flatly
+    highlight: tango
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+
+# Jalankan baris di bawah ini SEKALI saja di Console jika paket belum terpasang:
+# install.packages(c("tidyverse", "knitr", "psych", "car", "lmtest"))
+
+library(tidyverse)
+library(knitr)
+library(psych)
+library(car)
+library(lmtest)
+```
+
+# Persiapan dan Pembersihan Data
+
+Tahap ini memuat data mentah hasil kuesioner Google Forms, menyaring responden valid yang berasal dari **Fakultas Teknik** (menyingkirkan responden non-Teknik yang tidak mengisi kuesioner lanjutan), merapikan nama Program Studi, serta mengonversi jawaban skala ordinal/Likert menjadi skor numerik (1–4).
+
+```{r persiapan-data}
+nama_file <- "Pengaruh Instagram terhadap Efektivitas Belajar Mahasiswa.csv"
+raw_data <- read_csv(nama_file, show_col_types = FALSE)
+
+colnames(raw_data) <- c(
+  "Timestamp", "Nama", "Angkatan", "Prodi", "Fakultas",
+  "Q1_Konsentrasi", "Q2_Efektivitas", "Q3_Durasi", "Q4_Alasan", "Q5_Edukasi",
+  "Q6_Dampak", "Q7_Ganggu", "Q8_Tujuan", "Q9_VideoDosen", "Q10_Faktor",
+  "Q11_NilaiTinggi", "Q12_Algoritma", "Q13_Indikator", "Q14_Risiko", "Q15_Solusi"
+)
+
+# Ringkasan penyaringan responden berdasarkan Fakultas
+kable(
+  as.data.frame(table(str_trim(raw_data$Fakultas))),
+  col.names = c("Kategori Fakultas", "Jumlah Responden"),
+  caption = "Distribusi Responden Masuk Berdasarkan Fakultas"
+)
+
+# Saring responden valid (Fakultas Teknik) & bersihkan teks
+df <- raw_data %>%
+  mutate(across(where(is.character), str_trim)) %>%
+  filter(Fakultas == "Teknik") %>%
+  mutate(
+    Prodi_Bersih = case_when(
+      str_detect(str_to_lower(Prodi), "infor") ~ "Informatika",
+      str_detect(str_to_lower(Prodi), "sipil") ~ "Teknik Sipil",
+      str_detect(str_to_lower(Prodi), "kimia") ~ "Teknik Kimia",
+      str_detect(str_to_lower(Prodi), "elektro") ~ "Teknik Elektro",
+      str_detect(str_to_lower(Prodi), "industri") ~ "Teknik Industri",
+      str_detect(str_to_lower(Prodi), "mesin") ~ "Teknik Mesin",
+      TRUE ~ "Lainnya"
+    )
+  )
+
+# Konversi jawaban skala ordinal/Likert menjadi skor numerik (1 - 4)
+df_num <- df %>%
+  mutate(
+    # X1: Durasi Penggunaan Instagram per Hari (Q3)
+    X1 = case_when(
+      str_detect(Q3_Durasi, "Kurang dari 1") ~ 1,
+      str_detect(Q3_Durasi, "1.*2") ~ 2,
+      str_detect(Q3_Durasi, "3.*4") ~ 3,
+      str_detect(Q3_Durasi, "Lebih dari 4") ~ 4
+    ),
+    # X2: Tingkat Distraksi Multitasking Instagram Saat Belajar (Q7)
+    X2 = case_when(
+      Q7_Ganggu == "Tidak mengganggu" ~ 1,
+      Q7_Ganggu == "Tidak terlalu mengganggu" ~ 2,
+      Q7_Ganggu == "Cukup mengganggu" ~ 3,
+      Q7_Ganggu == "Sangat mengganggu" ~ 4
+    ),
+    # X3: Pemanfaatan Konten Edukasi Instagram (Q5 & Q9)
+    X3_1 = case_when(
+      Q5_Edukasi == "Tidak membantu" ~ 1,
+      Q5_Edukasi == "Kurang membantu" ~ 2,
+      Q5_Edukasi == "Cukup membantu" ~ 3,
+      Q5_Edukasi == "Sangat membantu" ~ 4
+    ),
+    X3_2 = case_when(
+      Q9_VideoDosen == "Sangat tidak setuju" ~ 1,
+      Q9_VideoDosen == "Tidak setuju" ~ 2,
+      Q9_VideoDosen == "Setuju" ~ 3,
+      Q9_VideoDosen == "Sangat setuju" ~ 4
+    ),
+    # Y: Efektivitas Belajar Mahasiswa (Q1 & Q2)
+    Y_1 = case_when(
+      Q1_Konsentrasi == "Mengurangi konsentrasi" ~ 1,
+      Q1_Konsentrasi == "Tidak berpengaruh" ~ 2,
+      Q1_Konsentrasi == "Cukup meningkatkan" ~ 3,
+      Q1_Konsentrasi == "Sangat meningkatkan" ~ 4
+    ),
+    Y_2 = case_when(
+      Q2_Efektivitas == "Sangat tidak setuju" ~ 1,
+      Q2_Efektivitas == "Tidak setuju" ~ 2,
+      Q2_Efektivitas == "Setuju" ~ 3,
+      Q2_Efektivitas == "Sangat setuju" ~ 4
+    ),
+    # Item pendukung ordinal (Q11)
+    Q11_num = case_when(
+      Q11_NilaiTinggi == "Tidak bisa" ~ 1,
+      Q11_NilaiTinggi == "Sulit" ~ 2,
+      Q11_NilaiTinggi == "Bisa, jika mampu mengatur waktu" ~ 3,
+      Q11_NilaiTinggi == "Sangat bisa" ~ 4
+    )
+  ) %>%
+  mutate(
+    X3 = X3_1 + X3_2, # Skor total Pemanfaatan Konten Edukasi (2 - 8)
+    Y  = Y_1 + Y_2    # Skor total Efektivitas Belajar Mahasiswa (2 - 8)
+  )
+
+# Simpan dataset bersih untuk arsip GitHub
+write_csv(df_num, "dataset_bersih_numerik.csv")
+
+cat("Jumlah responden valid (Fakultas Teknik): n =", nrow(df_num), "\n")
+```
+
+# Statistik Deskriptif
+
+Ringkasan ukuran pemusatan dan penyebaran data untuk variabel penelitian ($X_1, X_2, X_3, Y$) serta profil responden pada $n = 50$ responden valid.
+
+```{r statistik-deskriptif}
+# 1. Distribusi Program Studi
+prodi_tab <- df_num %>%
+  count(Prodi_Bersih, name = "Jumlah") %>%
+  mutate(Persentase = paste0(round(Jumlah / sum(Jumlah) * 100, 1), "%")) %>%
+  arrange(desc(Jumlah))
+
+kable(prodi_tab, col.names = c("Program Studi", "Jumlah", "Persentase"),
+      caption = "Distribusi Program Studi Responden Valid (n = 50)")
+
+# 2. Ringkasan Statistik Deskriptif Variabel Numerik
+desc_stats <- df_num %>%
+  dplyr::select(X1, X2, X3, Y) %>%
+  pivot_longer(everything(), names_to = "Kode", values_to = "Nilai") %>%
+  group_by(Kode) %>%
+  summarise(
+    N = n(),
+    Min = min(Nilai),
+    Median = median(Nilai),
+    Mean = round(mean(Nilai), 3),
+    SD = round(sd(Nilai), 3),
+    Max = max(Nilai),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    Variabel = case_when(
+      Kode == "X1" ~ "Durasi Penggunaan IG (X1, skor 1-4)",
+      Kode == "X2" ~ "Distraksi Multitasking (X2, skor 1-4)",
+      Kode == "X3" ~ "Pemanfaatan Konten Edukasi (X3, skor 2-8)",
+      Kode == "Y"  ~ "Efektivitas Belajar Mahasiswa (Y, skor 2-8)"
+    )
+  ) %>%
+  dplyr::select(Variabel, N, Min, Median, Mean, SD, Max)
+
+kable(desc_stats, caption = "Statistik Deskriptif Variabel Penelitian (n = 50)")
+
+# 3. Ringkasan Jawaban Dominan Pertanyaan Kategorik Utama
+cat_summary <- tibble(
+  Pertanyaan = c(
+    "Q4: Alasan buka IG vs baca materi",
+    "Q8: Tujuan utama menggunakan IG",
+    "Q10: Faktor penentu efektivitas belajar",
+    "Q12: Dampak algoritma terhadap fokus",
+    "Q14: Risiko terbesar belajar dari IG",
+    "Q15: Solusi terbaik bagi mahasiswa"
+  ),
+  Jawaban_Dominan = c(
+    names(sort(table(df_num$Q4_Alasan), decreasing = TRUE))[1],
+    names(sort(table(df_num$Q8_Tujuan), decreasing = TRUE))[1],
+    names(sort(table(df_num$Q10_Faktor), decreasing = TRUE))[1],
+    names(sort(table(df_num$Q12_Algoritma), decreasing = TRUE))[1],
+    names(sort(table(df_num$Q14_Risiko), decreasing = TRUE))[1],
+    names(sort(table(df_num$Q15_Solusi), decreasing = TRUE))[1]
+  ),
+  Persentase = paste0(c(
+    round(max(table(df_num$Q4_Alasan)) / nrow(df_num) * 100, 1),
+    round(max(table(df_num$Q8_Tujuan)) / nrow(df_num) * 100, 1),
+    round(max(table(df_num$Q10_Faktor)) / nrow(df_num) * 100, 1),
+    round(max(table(df_num$Q12_Algoritma)) / nrow(df_num) * 100, 1),
+    round(max(table(df_num$Q14_Risiko)) / nrow(df_num) * 100, 1),
+    round(max(table(df_num$Q15_Solusi)) / nrow(df_num) * 100, 1)
+  ), "%")
+)
+
+kable(cat_summary, caption = "Ringkasan Temuan Dominan Pertanyaan Kategorik (n = 50)")
+```
+
+# Uji Validitas dan Reliabilitas Instrumen
+
+Pengujian validitas dan reliabilitas diterapkan pada konstruk multi-indikator, yaitu **Pemanfaatan Konten Edukasi ($X_3$: Q5 & Q9)** dan **Efektivitas Belajar Mahasiswa ($Y$: Q1 & Q2)**. Sementara itu, $X_1$ (Durasi) dan $X_2$ (Distraksi Multitasking) merupakan indikator tunggal (*single-item*).
+
+## Uji Validitas (Korelasi Pearson)
+
+Kriteria validitas menggunakan $r_{\text{tabel}}$ pada $n = 50$ ($df = 48$, taraf signifikansi $\alpha = 0{,}05$ dua arah) sebesar **0,279**.
+
+```{r uji-validitas}
+n_val <- nrow(df_num)
+df_val <- n_val - 2
+t_crit <- qt(0.975, df = df_val)
+r_tabel <- round(t_crit / sqrt(t_crit^2 + df_val), 3)
+
+daftar_uji <- list(
+  c("X3_1 (Konten Edukasi Membantu)", "X3_1", "X3"),
+  c("X3_2 (Video IG Lebih Mudah Dipahami)", "X3_2", "X3"),
+  c("Y_1 (Pengaruh ke Konsentrasi)", "Y_1", "Y"),
+  c("Y_2 (Peningkatan Efektivitas Belajar)", "Y_2", "Y")
+)
+
+hasil_validitas <- map_dfr(daftar_uji, function(x) {
+  uji <- cor.test(df_num[[x[2]]], df_num[[x[3]]], method = "pearson")
+  tibble(
+    Butir = x[1],
+    r_hitung = round(as.numeric(uji$estimate), 3),
+    r_tabel = r_tabel,
+    p_value = round(uji$p.value, 4),
+    Keterangan = ifelse(uji$estimate > r_tabel & uji$p.value < 0.05, "Valid", "Tidak Valid")
+  )
+})
+
+kable(hasil_validitas, caption = paste0("Hasil Uji Validitas Butir Konstruk Multi-Item (n = ", n_val, ", r_tabel = ", r_tabel, ")"))
+```
+
+## Uji Reliabilitas (Cronbach's Alpha)
+
+Instrumen dinyatakan reliabel apabila nilai *Cronbach's Alpha* $> 0{,}60$.
+
+```{r uji-reliabilitas}
+alpha_X3 <- suppressMessages(suppressWarnings(
+  psych::alpha(df_num[, c("X3_1", "X3_2")])$total$raw_alpha
+))
+alpha_Y <- suppressMessages(suppressWarnings(
+  psych::alpha(df_num[, c("Y_1", "Y_2")])$total$raw_alpha
+))
+
+hasil_reliabilitas <- tibble(
+  Variabel = c("Pemanfaatan Konten Edukasi (X3)", "Efektivitas Belajar Mahasiswa (Y)"),
+  Jumlah_Item = c(2, 2),
+  Cronbach_Alpha = round(c(alpha_X3, alpha_Y), 3),
+  Kriteria = "> 0.60",
+  Keterangan = ifelse(c(alpha_X3, alpha_Y) > 0.60, "Reliabel", "Perlu Evaluasi / Rendah")
+)
+
+kable(hasil_reliabilitas, caption = "Hasil Uji Reliabilitas Cronbach's Alpha")
+```
+
+# Analisis Regresi Linear Berganda
+
+Model persamaan regresi:
+
+$$Y = \beta_0 + \beta_1 X_1 + \beta_2 X_2 + \beta_3 X_3 + \varepsilon$$
+
+```{r regresi-berganda}
+model <- lm(Y ~ X1 + X2 + X3, data = df_num)
+summary_model <- summary(model)
+print(summary_model)
+
+# Tabel koefisien rapi
+coef_table <- as.data.frame(summary_model$coefficients)
+coef_table$Variabel <- c(
+  "Konstanta",
+  "Durasi Penggunaan IG (X1)",
+  "Distraksi Multitasking (X2)",
+  "Pemanfaatan Konten Edukasi (X3)"
+)
+coef_table <- coef_table %>%
+  dplyr::select(Variabel, B = Estimate, SE = `Std. Error`, t = `t value`, p = `Pr(>|t|)`) %>%
+  mutate(Signifikansi = ifelse(p < 0.05, "Signifikan (p < 0.05)", "Tidak Signifikan"))
+
+kable(coef_table, digits = 3, row.names = FALSE,
+      caption = "Hasil Estimasi Regresi Linear Berganda (n = 50)")
+```
+
+# Uji Asumsi Klasik
+
+Pengujian lima asumsi klasik *Ordinary Least Squares* (OLS): Normalitas (Shapiro-Wilk), Heteroskedastisitas (Breusch-Pagan), Multikolinearitas (VIF), Linearitas (Ramsey RESET), dan Autokorelasi (Breusch-Godfrey).
+
+```{r asumsi-klasik}
+sw_test    <- shapiro.test(residuals(model))
+bp_test    <- lmtest::bptest(model)
+vif_values <- car::vif(model)
+reset_test <- lmtest::resettest(model, power = 2:3, type = "fitted")
+bg_test    <- lmtest::bgtest(model, order = 1)
+
+tabel_asumsi <- tibble(
+  Uji_Asumsi = c(
+    "Normalitas Residual (Shapiro-Wilk)",
+    "Heteroskedastisitas (Breusch-Pagan)",
+    "Linearitas Model (Ramsey RESET)",
+    "Autokorelasi (Breusch-Godfrey)",
+    "Multikolinearitas (Maksimum VIF)"
+  ),
+  Statistik = round(c(
+    sw_test$statistic,
+    bp_test$statistic,
+    reset_test$statistic,
+    bg_test$statistic,
+    max(vif_values)
+  ), 4),
+  Nilai_p_atau_Batas = c(
+    paste0("p = ", round(sw_test$p.value, 4)),
+    paste0("p = ", round(bp_test$p.value, 4)),
+    paste0("p = ", round(reset_test$p.value, 4)),
+    paste0("p = ", round(bg_test$p.value, 4)),
+    paste0("VIF max = ", round(max(vif_values), 3), " (< 10)")
+  ),
+  Status = c(
+    ifelse(sw_test$p.value > 0.05, "Terpenuhi (Normal)", "Tidak Normal"),
+    ifelse(bp_test$p.value > 0.05, "Terpenuhi (Homoskedastis)", "Heteroskedastis"),
+    ifelse(reset_test$p.value > 0.05, "Terpenuhi (Linear)", "Non-Linear"),
+    ifelse(bg_test$p.value > 0.05, "Terpenuhi (Bebas Autokorelasi)", "Ada Autokorelasi"),
+    ifelse(max(vif_values) < 10, "Terpenuhi (Bebas Multikolinearitas)", "Multikolinearitas")
+  )
+)
+
+kable(tabel_asumsi, caption = "Ringkasan Hasil Uji Asumsi Klasik OLS")
+
+# Detail VIF masing-masing variabel bebas
+vif_table <- tibble(
+  Variabel = c("Durasi Penggunaan IG (X1)", "Distraksi Multitasking (X2)", "Pemanfaatan Konten Edukasi (X3)"),
+  VIF = round(as.numeric(vif_values), 3),
+  Tolerance = round(1 / as.numeric(vif_values), 3)
+)
+kable(vif_table, caption = "Detail Nilai VIF dan Tolerance")
+```
+
+# Visualisasi Grafik (300 DPI untuk Poster)
+
+Seluruh grafik disimpan dalam resolusi tinggi (**300 DPI**) sehingga tajam saat dimasukkan ke poster atau laporan cetak.
+
+```{r visualisasi, fig.width=6.5, fig.height=4.2}
+df_num$Prediksi <- fitted(model)
+
+# Grafik 1: Aktual vs Prediksi
+p1 <- ggplot(df_num, aes(x = Prediksi, y = Y)) +
+  geom_jitter(width = 0.12, height = 0.12, color = "#833AB4", alpha = 0.78, size = 3) +
+  geom_abline(intercept = 0, slope = 1, color = "#E1306C", linewidth = 1.1) +
+  labs(
+    title = "Aktual vs Prediksi Efektivitas Belajar Mahasiswa (n = 50)",
+    x = "Prediksi Model (Skor)",
+    y = "Aktual (Skor)"
+  ) +
+  theme_classic(base_size = 12) +
+  theme(
+    plot.title = element_text(face = "bold", size = 11.5, hjust = 0.5),
+    axis.title = element_text(face = "bold")
+  )
+
+print(p1)
+ggsave("Gambar1_Aktual_vs_Prediksi.png", plot = p1, width = 6, height = 4.5, dpi = 300)
+
+# Grafik 2: Koefisien Regresi & 95% CI
+ci <- confint(model)[-1, ]
+plot_coef <- tibble(
+  Variabel = c(
+    "Durasi Penggunaan IG (X1)",
+    "Distraksi Multitasking (X2)",
+    "Pemanfaatan Konten Edukasi (X3)"
+  ),
+  B = coef(model)[-1],
+  CI_Low = ci[, 1],
+  CI_High = ci[, 2]
+)
+
+p2 <- ggplot(plot_coef, aes(x = reorder(Variabel, B), y = B)) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray50") +
+  geom_errorbar(aes(ymin = CI_Low, ymax = CI_High), width = 0.18, color = "#4F1D96", linewidth = 1) +
+  geom_point(size = 4, color = "#E1306C") +
+  coord_flip() +
+  labs(
+    title = "Pengaruh Parsial Variabel X terhadap Efektivitas Belajar (Y)",
+    x = "",
+    y = "Koefisien Regresi (B) & 95% CI"
+  ) +
+  theme_classic(base_size = 11.5) +
+  theme(
+    plot.title = element_text(face = "bold", size = 11, hjust = 0.5),
+    axis.title = element_text(face = "bold")
+  )
+
+print(p2)
+ggsave("Gambar2_Koefisien_Regresi.png", plot = p2, width = 6.5, height = 3.8, dpi = 300)
+
+# Grafik 3 (Tambahan untuk Poster): Solusi Terbaik Mahasiswa (Q15)
+solusi_df <- df_num %>%
+  count(Q15_Solusi, name = "Jumlah") %>%
+  mutate(Persen = round(Jumlah / sum(Jumlah) * 100, 1))
+
+p3 <- ggplot(solusi_df, aes(x = reorder(Q15_Solusi, Jumlah), y = Persen)) +
+  geom_col(fill = "#833AB4", width = 0.6) +
+  geom_text(aes(label = paste0(Persen, "% (", Jumlah, ")")), hjust = -0.1, fontface = "bold", size = 3.5) +
+  coord_flip() +
+  ylim(0, 100) +
+  labs(
+    title = "Solusi Agar Instagram Tidak Mengganggu Belajar (n = 50)",
+    x = "",
+    y = "Persentase Responden (%)"
+  ) +
+  theme_classic(base_size = 11.5) +
+  theme(
+    plot.title = element_text(face = "bold", size = 11, hjust = 0.5),
+    axis.title = element_text(face = "bold")
+  )
+
+print(p3)
+ggsave("Gambar3_Solusi_Mahasiswa.png", plot = p3, width = 6.8, height = 3.8, dpi = 300)
+```
